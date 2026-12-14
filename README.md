@@ -1,2 +1,2 @@
-# design-ease
-AI-powered custom furniture design and fulfilment platform
+# Design Ease — easy upload edition
+Upload all eight files in this archive to the root of a GitHub repository. Do not upload the ZIP itself. Import the repository into Netlify, using main branch, blank base directory, npm run build, and dist publish directory. Node 22 is set in netlify.toml. No AI API key needed. Build downloads model assets and runs real inference before deployment. Live inference has not been verified in the authoring environment. After successful deploy, inspect /ai/inference-test.json and test a fresh room photograph. No exact measurement inference; payment and workshop data are simulations. For local development, npm install && npm run build && npm start. TensorFlow.js COCO-SSD (Apache-2.0).
