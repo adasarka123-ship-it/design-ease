@@ -1,0 +1,21 @@
+{
+  "name": "design-ease-real-ai",
+  "version": "10.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node serve.mjs"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "3.21.0",
+    "@tensorflow-models/coco-ssd": "2.2.2",
+    "jpeg-js": "0.4.4",
+    "@tensorflow-models/deeplab": "0.2.2",
+    "@tensorflow/tfjs-core": "3.21.0",
+    "@tensorflow/tfjs-converter": "3.21.0"
+  }
+}
