@@ -73,6 +73,37 @@ await fs.writeFile('dist/ai/model/model.json',manifestBytes);
 for(const [name,bytes] of files) await fs.writeFile('dist/ai/model/'+name,bytes);
 await fs.writeFile('dist/index.html',source);
 await fs.writeFile('dist/ai/inference-test.json',JSON.stringify(report,null,2));
+// Advanced semantic segmentation is optional if its independent upstream model is unavailable.
+// Publish only a VERIFIED segmenter, never a fake mask or fixture in the customer workflow.
+let segReport={model:'DeepLab v3 ADE20K (1-byte quantized)',passed:false,tests:[]};
+try {
+  const deeplab=require('@tensorflow-models/deeplab');
+  const urls=[deeplab.getURL('ade20k',1),'https://www.kaggle.com/models/tensorflow/deeplab/tfjs/ade20k/1/model.json?tfjs-format=file'].filter(Boolean);
+  let sg,sgBytes,srcUrl,lastError;
+  async function fetchSeg(url){const res=await fetch(url,{signal:AbortSignal.timeout(30000)});if(!res.ok)throw Error('HTTP '+res.status);return {bytes:Buffer.from(await res.arrayBuffer()),url:res.url};}
+  for(const u of [...new Set(urls)]){try{let x=await fetchSeg(u);let m=JSON.parse(x.bytes);if(!m.modelTopology||!m.weightsManifest?.length)throw Error('Invalid semantic model manifest');sg=m;sgBytes=x.bytes;srcUrl=u;break}catch(e){lastError=e;console.warn('Segmentation source failed:',u,e.message)}}
+  if(!sg)throw Error('No segmentation manifest: '+lastError?.message);
+  const sgFiles=new Map();
+  for(const g of sg.weightsManifest)for(const n of g.paths){if(!/^[a-zA-Z0-9_.-]+$/.test(n))throw Error('Unsafe segmentation shard');if(sgFiles.has(n))continue;let u=new URL(n,srcUrl);u.search=new URL(srcUrl).search;try{sgFiles.set(n,(await fetchSeg(u)).bytes)}catch(e){u.search='';sgFiles.set(n,(await fetchSeg(u)).bytes)}}
+  const sgWeights=Buffer.concat(sg.weightsManifest.flatMap(g=>g.paths.map(n=>sgFiles.get(n))));
+  const sgArt={...sg,weightSpecs:sg.weightsManifest.flatMap(g=>g.weights),weightData:sgWeights.buffer.slice(sgWeights.byteOffset,sgWeights.byteOffset+sgWeights.byteLength)};delete sgArt.weightsManifest;
+  const sgRoute='design-ease-embedded://ade20k';tf.io.registerLoadRouter(u=>u===sgRoute?{load:async()=>sgArt}:null);
+  const seg=await deeplab.load({base:'ade20k',quantizationBytes:1,modelUrl:sgRoute});
+  try{
+    const im=jpeg.decode(await fs.readFile('de-bedroom.jpg'),{useTArray:true});const rgb=new Uint8Array(im.width*im.height*3);for(let i=0,j=0;i<im.data.length;i+=4){rgb[j++]=im.data[i];rgb[j++]=im.data[i+1];rgb[j++]=im.data[i+2];}
+    const t=tf.tensor3d(rgb,[im.height,im.width,3],'int32');
+    try{const r=await seg.segment(t);if(!r.width||!r.height||r.segmentationMap?.length!==r.width*r.height*4||!Object.keys(r.legend||{}).some(k=>/wall|floor|ceiling/i.test(k)))throw Error('No room-surface classes in model output');segReport.tests.push({fixture:'de-bedroom.jpg',classes:Object.keys(r.legend),width:r.width,height:r.height});console.log('Verified semantic classes:',Object.keys(r.legend));}finally{t.dispose()}
+  }finally{seg.dispose?.()}
+  const sgDir=path.dirname(require.resolve('@tensorflow-models/deeplab/package.json'));
+  const sgJS=await fs.readFile(path.join(sgDir,'dist/deeplab.min.js'));
+  await fs.mkdir('dist/ai/segmentation',{recursive:true});
+  await fs.writeFile('dist/ai/deeplab.min.js',sgJS);await fs.writeFile('dist/ai/segmentation/model.json',sgBytes);
+  for(const [n,b] of sgFiles)await fs.writeFile('dist/ai/segmentation/'+n,b);
+  try{await fs.copyFile(path.join(sgDir,'LICENSE'),'dist/ai/deeplab-LICENSE.txt')}catch(e){if(e.code!=='ENOENT')throw e}
+  segReport={...segReport,passed:true,manifestSha256:sha(sgBytes),weightsSha256:sha(sgWeights)};
+}catch(e){segReport.error=String(e.message||e);console.warn('Advanced segmentation unavailable. Core COCO-SSD and guided design remain active:',segReport.error);}
+await fs.writeFile('dist/ai/segmentation-test.json',JSON.stringify(segReport,null,2));
+
 for(const [dir,name] of [[tfDir,'tensorflow-js'],[cocoDir,'coco-ssd']]){try{await fs.copyFile(path.join(dir,'LICENSE'),'dist/ai/'+name+'-LICENSE.txt')}catch(e){if(e.code!=='ENOENT')throw e;}}
 // Produce a separate genuinely self-contained file for offline testing. No photo or model network requests.
 const meta={...manifest,weightSpecs:specs};delete meta.weightsManifest;
